@@ -40,32 +40,42 @@ def home():
         Budget.user_id == uid, Budget.month == month
     ).scalar() or 0
 
+    user = db.session.get(User, uid)
     tasks = Task.query.filter_by(user_id=uid).all()
     today_tasks = [task for task in tasks if task.due_date == today]
     completed = sum(task.status == 'Completed' for task in today_tasks)
-    habits = Habit.query.filter_by(user_id=uid).all()
+    pending_count = sum(task.status != 'Completed' for task in tasks)
+    upcoming_tasks = Task.query.filter(Task.user_id == uid, Task.status != 'Completed', Task.due_date >= today).order_by(Task.due_date.asc()).limit(6).all()
+    habits = Habit.query.filter_by(user_id=uid).order_by(Habit.routine_time).all()
+    habit_logs = {log.habit_id: log for log in HabitLog.query.join(Habit).filter(Habit.user_id == uid, HabitLog.completion_date == today).all()}
     habit_done = HabitLog.query.join(Habit).filter(
         Habit.user_id == uid,
         HabitLog.completion_date == today,
         HabitLog.completed.is_(True)
     ).count()
-    recent = Expense.query.filter_by(user_id=uid).order_by(Expense.transaction_date.desc()).limit(5).all()
+    recent = Expense.query.filter_by(user_id=uid).order_by(Expense.transaction_date.desc(), Expense.id.desc()).limit(5).all()
+    recent_income = Income.query.filter_by(user_id=uid).order_by(Income.transaction_date.desc(), Income.id.desc()).limit(4).all()
     chart_rows = db.session.query(Expense.category, func.sum(Expense.amount)).filter(
         Expense.user_id == uid, month_expense, before_next_month_expense
     ).group_by(Expense.category).all()
 
     return render_template(
         'dashboard.html',
+        user=user,
         income=income,
         expense=expense,
         balance=income - expense,
         remaining=budget - expense,
         tasks=today_tasks,
+        upcoming_tasks=upcoming_tasks,
+        pending_count=pending_count,
         completed=completed,
         productivity=round(completed * 100 / len(today_tasks)) if today_tasks else 0,
         habits=habits,
+        habit_logs=habit_logs,
         habit_done=habit_done,
         recent=recent,
+        recent_income=recent_income,
         chart_labels=[row[0] for row in chart_rows],
         chart_values=[float(row[1]) for row in chart_rows]
     )
